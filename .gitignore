@@ -1,0 +1,20 @@
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+.venv/
+
+# Pytest
+.pytest_cache/
+
+# SQLite databases
+*.db
+
+# Environment variables
+.env
+
+# IDE
+.vscode/
