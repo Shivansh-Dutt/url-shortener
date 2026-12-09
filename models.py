@@ -50,3 +50,39 @@ def get_original_url(code, cursor):
         return result[0]
 
     return None
+
+
+def increment_click_count(code, cursor, connection):
+    cursor.execute(
+        """
+        UPDATE urls
+        SET click_count = click_count + 1
+        WHERE short_code = %s
+        """,
+        (code,)
+    )
+
+    connection.commit()
+    
+
+def get_click_count(code, cursor):
+    cursor.execute(
+        """
+        SELECT short_code, original_url, click_count
+        FROM urls
+        WHERE short_code = %s
+        """,
+        (code,)
+    )
+
+    result = cursor.fetchone()
+
+    if result:
+        return {
+            "short_code": result[0],
+            "original_url": result[1],
+            "click_count": result[2]
+        }
+
+    return None
+
