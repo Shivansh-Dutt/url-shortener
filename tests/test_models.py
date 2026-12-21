@@ -9,7 +9,6 @@ from models import (
     get_click_count
 )
 
-
 def test_generate_short_code():
     code = generate_short_code()
 

@@ -1,9 +1,8 @@
-
 import os
 import pytest
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(override=True)
 os.environ["APP_ENV"] = "test"
 
 
@@ -14,7 +13,9 @@ def clean_test_database():
     connection, cursor = get_connection()
 
     try:
-        cursor.execute("TRUNCATE TABLE urls RESTART IDENTITY")
+        cursor.execute(
+            "TRUNCATE TABLE guest_url_claims, urls, users RESTART IDENTITY CASCADE"
+        )
         connection.commit()
         yield
     finally:

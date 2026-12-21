@@ -14,7 +14,7 @@ def code_exists(code, cursor):
     return cursor.fetchone() is not None
 
 
-def create_short_url(original_url, cursor, connection):
+def create_short_url(original_url, cursor, connection,user_id=None):
 
     for _ in range(5):
         code = generate_short_code()
@@ -25,10 +25,10 @@ def create_short_url(original_url, cursor, connection):
         try:
             cursor.execute(
                 """
-                INSERT INTO urls (short_code, original_url)
-                VALUES (%s, %s)
+                INSERT INTO urls (short_code, original_url,user_id)
+                VALUES (%s, %s, %s)
                 """,
-                (code, original_url),
+                (code, original_url,user_id),
             )
 
             connection.commit()

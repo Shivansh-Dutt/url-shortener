@@ -2,20 +2,43 @@ import os
 import psycopg
 from dotenv import load_dotenv
 
-load_dotenv()
-
-
 def get_database_url():
-    if os.getenv("APP_ENV") == "test":
+    app_env = os.getenv("APP_ENV", "production")
+
+    if app_env == "test":
         url = os.getenv("TEST_DATABASE_URL")
+
+        if not url:
+            raise RuntimeError(
+                "TEST_DATABASE_URL missing. Production fallback blocked!"
+            )
+        print("CONNECTED TO TEST DATABASE")
+
     else:
         url = os.getenv("DATABASE_URL")
+        print("CONNECTED TO PRODUCTION DATABASE")
 
     if not url:
         raise RuntimeError("Database URL is not configured")
 
     return url
 
+# def get_database_url():
+#     print("DATABASE.PY APP_ENV:", repr(os.getenv("APP_ENV")))
+
+#     if os.getenv("APP_ENV") == "test":
+#         url = os.getenv("TEST_DATABASE_URL")
+
+#         if not url:
+#             raise RuntimeError("TEST_DATABASE_URL missing")
+
+#         print("SELECTED: TEST DATABASE")
+#     else:
+#         raise RuntimeError(
+#             "Testing blocked: APP_ENV is not test. Refusing production connection."
+#         )
+
+#     return url
 
 def get_connection():
     connection = psycopg.connect(get_database_url())
