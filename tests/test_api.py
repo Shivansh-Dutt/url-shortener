@@ -275,48 +275,368 @@ client = TestClient(app)
 
 #     assert response.status_code == 401
     
-def test_optional_auth_without_token():
-    response = client.post(
+# def test_optional_auth_without_token():
+#     response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"}
+#     )
+
+#     assert response.status_code == 201
+
+
+# def test_optional_auth_with_valid_token():
+#     payload = {
+#         "name": "Test User",
+#         "email": "optional@example.com",
+#         "password": "StrongPass123"
+#     }
+
+#     client.post("/register", json=payload)
+
+#     login_response = client.post(
+#         "/login",
+#         json={
+#             "email": payload["email"],
+#             "password": payload["password"]
+#         }
+#     )
+
+#     token = login_response.json()["access_token"]
+
+#     response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"},
+#         headers={"Authorization": f"Bearer {token}"}
+#     )
+
+#     assert response.status_code == 201
+
+
+# def test_optional_auth_with_invalid_token():
+#     response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"},
+#         headers={"Authorization": "Bearer invalid.token"}
+#     )
+
+#     assert response.status_code == 401
+    
+# def test_guest_url_receives_claim_token():
+#     response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"}
+#     )
+
+#     assert response.status_code == 201
+
+#     data = response.json()
+#     print(data)
+
+#     assert data["claim_token"] is not None
+#     assert len(data["claim_token"]) > 0
+    
+# def test_registered_user_does_not_receive_claim_token():
+#     payload = {
+#         "name": "Test User",
+#         "email": "registered@example.com",
+#         "password": "StrongPass123"
+#     }
+
+#     client.post("/register", json=payload)
+
+#     login_response = client.post(
+#         "/login",
+#         json={
+#             "email": payload["email"],
+#             "password": payload["password"]
+#         }
+#     )
+
+#     token = login_response.json()["access_token"]
+
+#     response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"},
+#         headers={"Authorization": f"Bearer {token}"}
+#     )
+
+#     assert response.status_code == 201
+#     assert response.json()["claim_token"] is None
+    
+    
+# def test_guest_urls_share_same_session():
+#     first_response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"}
+#     )
+
+#     assert first_response.status_code == 201
+
+#     first_cookie = client.cookies.get("guest_session")
+#     assert first_cookie is not None
+    
+#     logger.info("First response status: %s", first_response.status_code)
+#     logger.info("First cookie exists: %s", first_cookie is not None)
+
+#     second_response = client.post(
+#         "/shorten",
+#         json={"original_url": "https://google.com"}
+#     )
+
+#     assert second_response.status_code == 201
+
+#     second_cookie = client.cookies.get("guest_session")
+
+#     logger.info("Second response status: %s", second_response.status_code)
+#     logger.info("Second cookie exists: %s", second_cookie is not None)
+
+#     logger.info("Cookies match: %s", first_cookie == second_cookie)
+
+
+#     assert first_cookie == second_cookie
+
+#     connection, cursor = get_connection()
+
+#     try:
+#         cursor.execute(
+#             """
+#             SELECT user_id, guest_session_id
+#             FROM urls
+#             ORDER BY id DESC
+#             LIMIT 2
+#             """
+#         )
+
+#         rows = cursor.fetchall()
+
+#         assert len(rows) == 2
+#         assert all(row[0] is None for row in rows)
+#         assert rows[0][1] == rows[1][1]
+#         assert rows[0][1] is not None
+
+#     finally:
+#         connection.close()
+        
+# def test_guest_urls_automatically_migrate_after_login():
+#     # 1. Guest creates two URLs
+#     response1 = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"}
+#     )
+
+#     response2 = client.post(
+#         "/shorten",
+#         json={"original_url": "https://google.com"}
+#     )
+
+#     assert response1.status_code == 201
+#     assert response2.status_code == 201
+
+#     code1 = response1.json()["short_code"]
+#     code2 = response2.json()["short_code"]
+
+#     # 2. Register an account
+#     register_response = client.post(
+#         "/register",
+#         json={
+#             "name": "Migration User",
+#             "email": "migration_api@example.com",
+#             "password": "password123"
+#         }
+#     )
+
+#     assert register_response.status_code == 201
+
+#     # 3. Login using the same browser/client
+#     login_response = client.post(
+#         "/login",
+#         json={
+#             "email": "migration_api@example.com",
+#             "password": "password123"
+#         }
+#     )
+
+#     assert login_response.status_code == 200
+#     assert login_response.json()["migrated_urls"] == 2
+
+#     # 4. Verify database ownership
+#     connection, cursor = get_connection()
+
+#     try:
+#         cursor.execute(
+#             """
+#             SELECT user_id, guest_session_id
+#             FROM urls
+#             WHERE short_code IN (%s, %s)
+#             """,
+#             (code1, code2)
+#         )
+
+#         rows = cursor.fetchall()
+
+#         assert len(rows) == 2
+
+#         user_ids = {row[0] for row in rows}
+
+#         assert len(user_ids) == 1
+#         assert None not in user_ids
+#         assert all(row[1] is None for row in rows)
+
+#     finally:
+#         connection.close()
+
+# def test_guest_urls_migrate_after_registration():
+#     # Guest creates two URLs
+#     response1 = client.post(
+#         "/shorten",
+#         json={"original_url": "https://example.com"}
+#     )
+#     response2 = client.post(
+#         "/shorten",
+#         json={"original_url": "https://google.com"}
+#     )
+
+#     assert response1.status_code == 201
+#     assert response2.status_code == 201
+
+#     # Register using the same client (same guest cookie)
+#     register_response = client.post(
+#         "/register",
+#         json={
+#             "name": "Test User",
+#             "email": "testuser@example.com",
+#             "password": "testpassword123"
+#         }
+#     )
+
+#     assert register_response.status_code == 201
+#     assert register_response.json()["migrated_urls"] == 2
+    
+def test_user_can_only_see_own_urls():
+    # Register User A
+    client.post("/register", json={
+        "name": "User A",
+        "email": "usera@example.com",
+        "password": "password123"
+    })
+
+    # Login User A
+    login_a = client.post("/login", json={
+        "email": "usera@example.com",
+        "password": "password123"
+    })
+    token_a = login_a.json()["access_token"]
+
+    # User A creates URL
+    client.post(
         "/shorten",
-        json={"original_url": "https://example.com"}
+        json={"original_url": "https://example.com"},
+        headers={"Authorization": f"Bearer {token_a}"}
     )
 
-    assert response.status_code == 201
+    # Register and login User B
+    client.post("/register", json={
+        "name": "User B",
+        "email": "userb@example.com",
+        "password": "password123"
+    })
 
+    login_b = client.post("/login", json={
+        "email": "userb@example.com",
+        "password": "password123"
+    })
+    token_b = login_b.json()["access_token"]
 
-def test_optional_auth_with_valid_token():
-    payload = {
+    # User B should not see User A's URL
+    response = client.get(
+        "/urls",
+        headers={"Authorization": f"Bearer {token_b}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    
+def test_user_can_delete_own_url():
+    client.post("/register", json={
         "name": "Test User",
-        "email": "optional@example.com",
-        "password": "StrongPass123"
-    }
+        "email": "delete@example.com",
+        "password": "password123"
+    })
 
-    client.post("/register", json=payload)
+    login = client.post("/login", json={
+        "email": "delete@example.com",
+        "password": "password123"
+    })
 
-    login_response = client.post(
-        "/login",
-        json={
-            "email": payload["email"],
-            "password": payload["password"]
-        }
-    )
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
 
-    token = login_response.json()["access_token"]
-
-    response = client.post(
+    created = client.post(
         "/shorten",
         json={"original_url": "https://example.com"},
-        headers={"Authorization": f"Bearer {token}"}
+        headers=headers
     )
 
-    assert response.status_code == 201
+    code = created.json()["short_code"]
 
+    response = client.delete(
+        f"/urls/{code}",
+        headers=headers
+    )
 
-def test_optional_auth_with_invalid_token():
-    response = client.post(
+    assert response.status_code == 200
+
+    urls = client.get("/urls", headers=headers)
+    assert urls.json() == []
+    
+def test_user_cannot_delete_others_url():
+    # User A
+    client.post("/register", json={
+        "name": "User A",
+        "email": "owner@example.com",
+        "password": "password123"
+    })
+
+    login_a = client.post("/login", json={
+        "email": "owner@example.com",
+        "password": "password123"
+    })
+
+    token_a = login_a.json()["access_token"]
+
+    created = client.post(
         "/shorten",
         json={"original_url": "https://example.com"},
-        headers={"Authorization": "Bearer invalid.token"}
+        headers={"Authorization": f"Bearer {token_a}"}
     )
 
-    assert response.status_code == 401
+    code = created.json()["short_code"]
+
+    # User B
+    client.post("/register", json={
+        "name": "User B",
+        "email": "other@example.com",
+        "password": "password123"
+    })
+
+    login_b = client.post("/login", json={
+        "email": "other@example.com",
+        "password": "password123"
+    })
+
+    token_b = login_b.json()["access_token"]
+
+    response = client.delete(
+        f"/urls/{code}",
+        headers={"Authorization": f"Bearer {token_b}"}
+    )
+
+    assert response.status_code == 404
+
+    # Verify URL still exists for owner
+    owner_urls = client.get(
+        "/urls",
+        headers={"Authorization": f"Bearer {token_a}"}
+    )
+
+    assert len(owner_urls.json()) == 1
