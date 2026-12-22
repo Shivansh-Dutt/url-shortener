@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, HttpUrl
 
 from database import get_connection, create_table
-from models import create_short_url,delete_user_url, get_original_url, get_user_urls, increment_click_count, get_click_count , generate_claim_token, save_guest_claim_token, claim_guest_url,generate_guest_session_token,get_guest_session_by_token,create_guest_session,migrate_guest_urls
+from models import create_short_url,delete_user_url, get_original_url, get_user_urls, increment_click_count, get_click_count ,generate_guest_session_token,get_guest_session_by_token,create_guest_session,migrate_guest_urls
 
 from fastapi.responses import RedirectResponse
 
@@ -144,7 +144,10 @@ def get_my_profile(current_user: dict = Depends(get_current_user)):
 
 
 @app.get("/analytics/{code}")
-def get_url_analytics(code: str):
+def get_url_analytics(
+    code: str,
+    current_user: dict | None = Depends(get_optional_current_user)
+):
     connection, cursor = get_connection()
 
     try:
@@ -156,12 +159,29 @@ def get_url_analytics(code: str):
                 detail="URL not found"
             )
 
+        owner_id = analytics["user_id"]
+
+        # Registered URL: only owner can access analytics
+        if owner_id is not None:
+            if current_user is None:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Authentication required"
+                )
+
+            if current_user["id"] != owner_id:
+                raise HTTPException(
+                    status_code=404,
+                    detail="URL not found"
+                )
+
+        # Guest URL: analytics remain public
+        analytics.pop("user_id")
+
         return analytics
 
     finally:
         connection.close()
-
-
 
 @app.post("/register", status_code=201)
 def register_user(data: UserRegister, request: Request, response: Response):
@@ -267,38 +287,6 @@ def login_user(data: UserLogin,request: Request, response: Response):
             "access_token": access_token,
             "token_type": "bearer",
             "migrated_urls": migrated_count
-        }
-
-    finally:
-        connection.close()
-        
-@app.post("/claim")
-def claim_url(
-    data: ClaimURLRequest,
-    current_user: dict = Depends(get_current_user)
-):
-    token_hash = hashlib.sha256(
-        data.token.encode()
-    ).hexdigest()
-
-    connection, cursor = get_connection()
-
-    try:
-        success = claim_guest_url(
-            token_hash,
-            current_user["id"],
-            cursor,
-            connection
-        )
-
-        if not success:
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid, expired, or already used claim token"
-            )
-
-        return {
-            "message": "URL successfully claimed"
         }
 
     finally:

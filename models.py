@@ -4,6 +4,15 @@ import psycopg
 import hashlib
 from datetime import datetime, timedelta, timezone
 
+import logging
+
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+
+logger = logging.getLogger(__name__)
+
 characters = string.ascii_letters + string.digits
 
 
@@ -88,7 +97,7 @@ def increment_click_count(code, cursor, connection):
 def get_click_count(code, cursor):
     cursor.execute(
         """
-        SELECT short_code, original_url, click_count
+        SELECT short_code, original_url, click_count, user_id
         FROM urls
         WHERE short_code = %s
         """,
@@ -96,118 +105,19 @@ def get_click_count(code, cursor):
     )
 
     result = cursor.fetchone()
+    
+    logger.info("Analytics result %s", result)
+    
 
     if result:
         return {
             "short_code": result[0],
             "original_url": result[1],
-            "click_count": result[2]
+            "click_count": result[2],
+            "user_id": result[3]
         }
 
     return None
-
-def generate_claim_token():
-    token = secrets.token_urlsafe(32)
-    
-    token_hash = hashlib.sha256(
-        token.encode()
-    ).hexdigest()
-    
-    return token, token_hash
-
-def save_guest_claim_token(url_id, token_hash, cursor, connection):
-    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
-
-    cursor.execute(
-        """
-        INSERT INTO guest_url_claims (url_id, token_hash, expires_at)
-        VALUES (%s, %s, %s)
-        """,
-        (url_id, token_hash, expires_at)
-    )
-
-    connection.commit()
-    
-def get_guest_claim_by_token(token_hash, cursor):
-    cursor.execute(
-        """
-        SELECT
-            guest_url_claims.id,
-            guest_url_claims.url_id,
-            guest_url_claims.expires_at,
-            guest_url_claims.claimed_at,
-            urls.user_id
-        FROM guest_url_claims
-        JOIN urls
-            ON guest_url_claims.url_id = urls.id
-        WHERE guest_url_claims.token_hash = %s
-        """,
-        (token_hash,)
-    )
-
-    return cursor.fetchone()
-
-def claim_guest_url(token_hash, user_id, cursor, connection):
-    try:
-        cursor.execute(
-            """
-            SELECT
-                guest_url_claims.id,
-                guest_url_claims.url_id,
-                guest_url_claims.expires_at,
-                guest_url_claims.claimed_at,
-                urls.user_id
-            FROM guest_url_claims
-            JOIN urls
-                ON guest_url_claims.url_id = urls.id
-            WHERE guest_url_claims.token_hash = %s
-            FOR UPDATE OF guest_url_claims, urls
-            """,
-            (token_hash,)
-        )
-
-        claim = cursor.fetchone()
-
-        if claim is None:
-            connection.rollback()
-            return False
-
-        claim_id, url_id, expires_at, claimed_at, existing_user_id = claim
-
-        if (
-            expires_at <= datetime.now(timezone.utc)
-            or claimed_at is not None
-            or existing_user_id is not None
-        ):
-            connection.rollback()
-            return False
-
-        cursor.execute(
-            """
-            UPDATE urls
-            SET user_id = %s
-            WHERE id = %s
-            """,
-            (user_id, url_id)
-        )
-
-        cursor.execute(
-            """
-            UPDATE guest_url_claims
-            SET claimed_at = CURRENT_TIMESTAMP
-            WHERE id = %s
-            """,
-            (claim_id,)
-        )
-
-        connection.commit()
-        return True
-
-    except Exception:
-        connection.rollback()
-        raise
-
-# changing architecture
 
 def generate_guest_session_token():
     token = secrets.token_urlsafe(32)
