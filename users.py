@@ -1,7 +1,9 @@
-from pwdlib import PasswordHash
+
 import psycopg
+from pwdlib import PasswordHash
 
 password_hasher = PasswordHash.recommended()
+
 
 def hash_password(password: str) -> str:
     return password_hasher.hash(password)
@@ -9,9 +11,9 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, hashed_password: str) -> bool:
     return password_hasher.verify(password, hashed_password)
-    
 
-def get_user_by_email(email, cursor):
+
+def get_user_by_email(email: str, cursor):
     cursor.execute(
         """
         SELECT id, name, email, password_hash
@@ -24,8 +26,13 @@ def get_user_by_email(email, cursor):
     return cursor.fetchone()
 
 
-
-def create_user(name: str, email: str, password_hash: str, cursor, connection):
+def create_user(
+    name: str,
+    email: str,
+    password_hash: str,
+    cursor,
+    connection
+):
     try:
         cursor.execute(
             """
@@ -44,6 +51,8 @@ def create_user(name: str, email: str, password_hash: str, cursor, connection):
     except psycopg.errors.UniqueViolation:
         connection.rollback()
         return None
+
+
 def authenticate_user(email: str, password: str, cursor):
     user = get_user_by_email(email, cursor)
 

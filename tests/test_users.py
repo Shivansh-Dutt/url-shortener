@@ -1,7 +1,13 @@
-from users import hash_password, verify_password , create_user, authenticate_user
-from database import get_connection
 from auth import create_access_token, get_user_id_from_token
-from users import get_user_by_id
+from database import get_connection
+from users import (
+    authenticate_user,
+    create_user,
+    get_user_by_id,
+    hash_password,
+    verify_password,
+)
+
 
 def test_password_hashing():
     password = "StrongPass123"
