@@ -1,4 +1,5 @@
 import os
+
 import pytest
 from dotenv import load_dotenv
 
@@ -14,7 +15,7 @@ def clean_test_database():
 
     try:
         cursor.execute(
-            "TRUNCATE TABLE guest_url_claims, urls, users RESTART IDENTITY CASCADE"
+            "TRUNCATE TABLE guest_sessions, urls, users RESTART IDENTITY CASCADE"
         )
         connection.commit()
         yield

@@ -1,13 +1,11 @@
 import os
+from datetime import UTC, datetime, timedelta
+
 import jwt
-
-from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
-
-from jwt.exceptions import InvalidTokenError
-
 from fastapi import Depends, HTTPException
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt.exceptions import InvalidTokenError
 
 from database import get_connection
 from users import get_user_by_id
@@ -23,7 +21,7 @@ JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(
 )
 
 def create_access_token(user_id: int):
-    expire = datetime.now(timezone.utc) + timedelta(
+    expire = datetime.now(UTC) + timedelta(
         minutes=JWT_ACCESS_TOKEN_EXPIRE_MINUTES
     )
 

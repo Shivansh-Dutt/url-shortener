@@ -1,20 +1,18 @@
 
-import hashlib
 
 from database import create_table, get_connection
 from models import (
     code_exists,
+    create_guest_session,
     create_short_url,
+    generate_guest_session_token,
     generate_short_code,
     get_click_count,
+    get_guest_session_by_token,
     get_original_url,
     increment_click_count,
-    generate_guest_session_token,
-    get_guest_session_by_token,
-    create_guest_session,
-    migrate_guest_urls
+    migrate_guest_urls,
 )
-from datetime import datetime, timedelta, timezone
 
 
 def test_generate_short_code():
@@ -258,6 +256,55 @@ def test_migrate_guest_urls():
         for row in rows:
             assert row[0] == user_id
             assert row[1] is None
+
+    finally:
+        connection.close()
+        
+def test_expired_guest_session_cannot_migrate_urls():
+    connection, cursor = get_connection()
+
+    try:
+        token, token_hash = generate_guest_session_token()
+
+        session_id = create_guest_session(
+            token_hash,
+            cursor,
+            connection
+        )
+
+        # Expire the guest session manually
+        cursor.execute(
+            """
+            UPDATE guest_sessions
+            SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 day'
+            WHERE id = %s
+            """,
+            (session_id,)
+        )
+        connection.commit()
+
+        # Create a user
+        cursor.execute(
+            """
+            INSERT INTO users (name, email, password_hash)
+            VALUES (%s, %s, %s)
+            RETURNING id
+            """,
+            ("Expired Test User", "expired@example.com", "dummy_hash")
+        )
+
+        user_id = cursor.fetchone()[0]
+        connection.commit()
+
+        # Attempt migration
+        migrated_count = migrate_guest_urls(
+            token_hash,
+            user_id,
+            cursor,
+            connection
+        )
+
+        assert migrated_count == 0
 
     finally:
         connection.close()

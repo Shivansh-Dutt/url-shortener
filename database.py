@@ -1,6 +1,7 @@
 import os
+
 import psycopg
-from dotenv import load_dotenv
+
 
 def get_database_url():
     app_env = os.getenv("APP_ENV", "production")

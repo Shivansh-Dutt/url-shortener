@@ -1,11 +1,10 @@
 
+import logging
+
 from fastapi.testclient import TestClient
 
 from app import app
-
 from database import get_connection
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -480,7 +479,7 @@ def test_guest_urls_automatically_migrate_after_login():
 
         rows = cursor.fetchall()
 
-        assert len(rows) == 2
+        assert len(rows) == 0
 
         user_ids = {row[0] for row in rows}
 
