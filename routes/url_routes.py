@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl , Field
+from typing import Optional
 
 from auth import get_current_user, get_optional_current_user
 from database import get_connection
@@ -19,6 +20,8 @@ from models import (
     get_user_urls,
     increment_click_count,
 )
+from rate_limiter import check_rate_limit, get_rate_limit_key
+from auth import get_optional_current_user
 
 logging.basicConfig(
     level=logging.DEBUG,
@@ -32,7 +35,12 @@ router = APIRouter()
 
 class URLRequest(BaseModel):
     original_url: HttpUrl
-
+    custom_code: Optional[str] = Field(
+        default=None,
+        min_length=3,
+        max_length=20,
+        pattern=r"^[a-zA-Z0-9_-]+$"
+    )
 
 @router.post("/shorten", status_code=201)
 def shorten_url(
@@ -41,6 +49,28 @@ def shorten_url(
     response: Response,
     current_user: dict | None = Depends(get_optional_current_user)
 ):
+    key = get_rate_limit_key(request, current_user)
+
+    limit = 20 if current_user else 5
+
+    rate_limit_info = check_rate_limit(
+        key=key,
+        limit=limit,
+        window_seconds=120
+    )
+    
+    response.headers["X-RateLimit-Limit"] = str(
+        rate_limit_info["limit"]
+    )
+    
+    response.headers["X-RateLimit-Remaining"] = str(
+        rate_limit_info["remaining"]
+    )
+    
+    response.headers["X-RateLimit-Reset"] = str(
+        rate_limit_info["reset_after"]
+    )
+
     original_url = str(data.original_url)
 
     connection, cursor = get_connection()
@@ -100,15 +130,22 @@ def shorten_url(
                     guest_session_id
                 )
 
+        try:
         # Create the short URL
-        code, url_id = create_short_url(
-            original_url,
-            cursor,
-            connection,
-            user_id=user_id,
-            guest_session_id=guest_session_id
-        )
-
+            code, url_id = create_short_url(
+                original_url,
+                cursor,
+                connection,
+                user_id=user_id,
+                guest_session_id=guest_session_id,
+                custom_code= data.custom_code
+            )
+        except ValueError as error:
+            raise HTTPException(
+                status_code=409,
+                detail=str(error)
+            )
+    
         # Set cookie for guest users
         if current_user is None:
             response.set_cookie(
