@@ -25,7 +25,8 @@ def create_short_url(
     connection,
     user_id=None,
     guest_session_id=None,
-    custom_code=None
+    custom_code=None,
+    expires_at=None
 ):
     # Custom code supplied by user
     if custom_code:
@@ -39,16 +40,18 @@ def create_short_url(
                     short_code,
                     original_url,
                     user_id,
-                    guest_session_id
+                    guest_session_id,
+                    expires_at
                 )
-                VALUES (%s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
                     custom_code,
                     original_url,
                     user_id,
-                    guest_session_id
+                    guest_session_id,
+                    expires_at
                 ),
             )
 
@@ -75,16 +78,18 @@ def create_short_url(
                     short_code,
                     original_url,
                     user_id,
-                    guest_session_id
+                    guest_session_id,
+                    expires_at
                 )
-                VALUES (%s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
                     code,
                     original_url,
                     user_id,
-                    guest_session_id
+                    guest_session_id,
+                    expires_at
                 ),
             )
 
@@ -103,14 +108,14 @@ def create_short_url(
 
 def get_original_url(code, cursor):
     cursor.execute(
-        "SELECT original_url FROM urls WHERE short_code = %s",
+        "SELECT original_url, expires_at FROM urls WHERE short_code = %s",
         (code,)
     )
 
     result = cursor.fetchone()
 
     if result:
-        return result[0]
+        return result[0], result[1]
 
     return None
 

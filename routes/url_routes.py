@@ -1,11 +1,11 @@
 
 import hashlib
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, HttpUrl , Field
+from pydantic import BaseModel, HttpUrl , Field, field_validator
 from typing import Optional
 
 from auth import get_current_user, get_optional_current_user
@@ -41,6 +41,23 @@ class URLRequest(BaseModel):
         max_length=20,
         pattern=r"^[a-zA-Z0-9_-]+$"
     )
+    expires_at: Optional[datetime] = Field(
+        default=None
+    )
+    
+    @field_validator("expires_at")
+    @classmethod
+    def validate(cls, value):
+        if value is None:
+            return value
+
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("expires_at must include a timezone.")
+        
+        if value<=datetime.now(UTC):
+            raise ValueError("expires_at must be in the future.")
+    
+        return value
 
 @router.post("/shorten", status_code=201)
 def shorten_url(
@@ -138,7 +155,8 @@ def shorten_url(
                 connection,
                 user_id=user_id,
                 guest_session_id=guest_session_id,
-                custom_code= data.custom_code
+                custom_code= data.custom_code,
+                expires_at=data.expires_at
             )
         except ValueError as error:
             raise HTTPException(
@@ -229,12 +247,24 @@ def redirect_url(code: str):
     connection, cursor = get_connection()
 
     try:
-        original_url = get_original_url(code, cursor)
+        result = get_original_url(code, cursor)
 
-        if original_url is None:
+        if result is None:
             raise HTTPException(
                 status_code=404,
                 detail="URL not found"
+            )
+            
+        original_url , expires_at = result
+
+        # Check URL expiration
+        if (
+            expires_at is not None
+            and expires_at <= datetime.now(timezone.utc)
+        ):
+            raise HTTPException(
+                status_code=410,
+                detail="This short URL has expired"
             )
 
         increment_click_count(code, cursor, connection)
