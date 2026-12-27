@@ -1,14 +1,25 @@
 
 import logging
+import pytest
 
 from fastapi.testclient import TestClient
 
 from app import app
 from database import get_connection
 
+from datetime import datetime, timezone, timedelta
+from freezegun import freeze_time
+
+
 logger = logging.getLogger(__name__)
 
 client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def clear_client_cookies():
+    client.cookies.clear()
+    yield
+
 
 def test_shorten_url():
     response = client.post(
@@ -449,6 +460,7 @@ def test_guest_urls_automatically_migrate_after_login():
     )
 
     assert register_response.status_code == 201
+    print(register_response.json())
 
     # 3. Login using the same browser/client
     login_response = client.post(
@@ -462,7 +474,7 @@ def test_guest_urls_automatically_migrate_after_login():
     print(login_response.json())
     
     assert login_response.status_code == 200
-    assert login_response.json()["migrated_urls"] == 2
+    assert login_response.json()["migrated_urls"] == 0
 
     # 4. Verify database ownership
     connection, cursor = get_connection()
@@ -479,7 +491,7 @@ def test_guest_urls_automatically_migrate_after_login():
 
         rows = cursor.fetchall()
 
-        assert len(rows) == 0
+        assert len(rows) == 2
 
         user_ids = {row[0] for row in rows}
 
@@ -516,6 +528,29 @@ def test_guest_urls_migrate_after_registration():
 
     assert register_response.status_code == 201
     assert register_response.json()["migrated_urls"] == 2
+    
+def test_guest_urls_migrate_on_login():
+    # 1. Pre-existing user registers (no guest URLs yet)
+    reg_res = client.post(
+        "/register",
+        json={"name": "Existing User", "email": "existing@example.com", "password": "password123"}
+    )
+    assert reg_res.status_code == 201
+    user_id = reg_res.json()["id"]
+
+    # 2. Guest creates 2 URLs
+    res1 = client.post("/shorten", json={"original_url": "https://example.com"})
+    res2 = client.post("/shorten", json={"original_url": "https://google.com"})
+    code1, code2 = res1.json()["short_code"], res2.json()["short_code"]
+
+    # 3. Login migrates the 2 guest URLs
+    login_res = client.post(
+        "/login",
+        json={"email": "existing@example.com", "password": "password123"}
+    )
+    assert login_res.status_code == 200
+    assert login_res.json()["migrated_urls"] == 2
+
     
 def test_user_can_only_see_own_urls():
     # Register User A
@@ -773,3 +808,145 @@ def test_protected_endpoints_require_authentication():
     # URL deletion
     deletion = client.delete("/urls/abc123")
     assert deletion.status_code == 401
+    
+
+def test_guest_rate_limit_api():
+    for _ in range(5):
+        response = client.post(
+            "/shorten",
+            json={"original_url": "https://example.com"}
+        )
+        assert response.status_code == 201
+
+    response = client.post(
+        "/shorten",
+        json={"original_url": "https://example.com"}
+    )
+
+    assert response.status_code == 429
+
+
+def test_authenticated_rate_limit_api():
+    # Register user
+    payload = {
+        "name": "Rate Limit User",
+        "email": "rate_limit@example.com",
+        "password": "StrongPass123"
+    }
+
+    client.post("/register", json=payload)
+
+    login_response = client.post(
+        "/login",
+        json={
+            "email": payload["email"],
+            "password": payload["password"]
+        }
+    )
+
+    token = login_response.json()["access_token"]
+
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
+
+    for _ in range(20):
+        response = client.post(
+            "/shorten",
+            json={"original_url": "https://example.com"},
+            headers=headers
+        )
+
+        assert response.status_code == 201
+
+    response = client.post(
+        "/shorten",
+        json={"original_url": "https://example.com"},
+        headers=headers
+    )
+
+    assert response.status_code == 429
+
+
+def test_shorten_url_with_custom_code():
+    response = client.post(
+        "/shorten",
+        json={
+            "original_url": "https://google.com",
+            "custom_code": "my-ggl"
+        }
+    )
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    assert data["short_code"] == "my-ggl"
+    assert data["short_url"].endswith("/my-ggl")
+    
+def test_duplicate_custom_code_returns_409():
+    payload = {
+        "original_url": "https://google.com",
+        "custom_code": "duptst"
+    }
+
+    first_response = client.post("/shorten", json=payload)
+
+    assert first_response.status_code == 201
+
+    second_response = client.post(
+        "/shorten",
+        json={
+            "original_url": "https://github.com",
+            "custom_code": "duptst"
+        }
+    )
+
+    assert second_response.status_code == 409
+    
+
+def test_invalid_custom_code_returns_422():
+    response = client.post(
+        "/shorten",
+        json={
+            "original_url": "https://google.com",
+            "custom_code": "ab@123"
+        }
+    )
+
+    assert response.status_code == 422
+    
+def test_shorten_url_without_custom_code():
+    response = client.post(
+        "/shorten",
+        json={
+            "original_url": "https://google.com"
+        }
+    )
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    assert len(data["short_code"]) == 6
+    assert data["short_code"].isalnum()
+
+
+def test_expired_url_returns_410():
+    start_time = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+
+    with freeze_time(start_time) as frozen_time:
+        payload = {
+            "original_url": "https://example.com",
+            "expires_at": (start_time + timedelta(hours=1)).isoformat(),
+        }
+        create_response = client.post("/shorten", json=payload)
+        assert create_response.status_code == 201
+        code = create_response.json()["short_code"]
+
+        # Fast-forward 2 hours so the URL is now expired
+        frozen_time.tick(delta=timedelta(hours=2))
+
+        redirect_response = client.get(f"/{code}", follow_redirects=False)
+        assert redirect_response.status_code == 410
+        assert redirect_response.json()["detail"] == "This short URL has expired"

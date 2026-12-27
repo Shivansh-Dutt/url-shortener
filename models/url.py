@@ -24,8 +24,47 @@ def create_short_url(
     cursor,
     connection,
     user_id=None,
-    guest_session_id=None
+    guest_session_id=None,
+    custom_code=None,
+    expires_at=None
 ):
+    # Custom code supplied by user
+    if custom_code:
+        if code_exists(custom_code, cursor):
+            raise ValueError("Custom short code already exists.")
+
+        try:
+            cursor.execute(
+                """
+                INSERT INTO urls (
+                    short_code,
+                    original_url,
+                    user_id,
+                    guest_session_id,
+                    expires_at
+                )
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    custom_code,
+                    original_url,
+                    user_id,
+                    guest_session_id,
+                    expires_at
+                ),
+            )
+
+            url_id = cursor.fetchone()[0]
+            connection.commit()
+
+            return custom_code, url_id
+
+        except psycopg.errors.UniqueViolation:
+            connection.rollback()
+            raise ValueError("Custom short code already exists.")
+
+    # Existing random code generation
     for _ in range(5):
         code = generate_short_code()
 
@@ -39,16 +78,18 @@ def create_short_url(
                     short_code,
                     original_url,
                     user_id,
-                    guest_session_id
+                    guest_session_id,
+                    expires_at
                 )
-                VALUES (%s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
                     code,
                     original_url,
                     user_id,
-                    guest_session_id
+                    guest_session_id,
+                    expires_at
                 ),
             )
 
@@ -65,17 +106,16 @@ def create_short_url(
         "Unable to generate a unique short code after 5 attempts."
     )
 
-
 def get_original_url(code, cursor):
     cursor.execute(
-        "SELECT original_url FROM urls WHERE short_code = %s",
+        "SELECT original_url, expires_at FROM urls WHERE short_code = %s",
         (code,)
     )
 
     result = cursor.fetchone()
 
     if result:
-        return result[0]
+        return result[0], result[1]
 
     return None
 

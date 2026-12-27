@@ -13,7 +13,7 @@ from models import (
     increment_click_count,
     migrate_guest_urls,
 )
-
+import pytest
 
 def test_generate_short_code():
     code = generate_short_code()
@@ -87,12 +87,16 @@ def test_get_original_url():
         )
 
         # Existing code
-        original_url = get_original_url(code, cursor)
+        result = get_original_url(code, cursor)
+        assert result is not None
+
+        original_url, expires_at = result
+        
         assert original_url == "https://google.com"
 
         # Non-existing code
-        original_url = get_original_url("wrong123", cursor)
-        assert original_url is None
+        result = get_original_url("wrong123", cursor)
+        assert result is None
 
     finally:
         connection.close()
@@ -305,6 +309,114 @@ def test_expired_guest_session_cannot_migrate_urls():
         )
 
         assert migrated_count == 0
+
+    finally:
+        connection.close()
+        
+
+def test_create_short_url_with_custom_code():
+    create_table()
+
+    connection, cursor = get_connection()
+
+    try:
+        code, url_id = create_short_url(
+            "https://www.amazon.in",
+            cursor,
+            connection,
+            custom_code="my-amz"
+        )
+
+        assert code == "my-amz"
+        assert code_exists(code, cursor)
+
+        cursor.execute(
+            "SELECT original_url FROM urls WHERE short_code = %s",
+            (code,)
+        )
+
+        result = cursor.fetchone()
+
+        assert result[0] == "https://www.amazon.in"
+
+    finally:
+        connection.close()
+
+
+def test_duplicate_custom_code_rejected():
+    create_table()
+
+    connection, cursor = get_connection()
+
+    try:
+        create_short_url(
+            "https://www.amazon.in",
+            cursor,
+            connection,
+            custom_code="my-amz"
+        )
+
+        with pytest.raises(ValueError):
+            create_short_url(
+                "https://www.google.com",
+                cursor,
+                connection,
+                custom_code="my-amz"
+            )
+
+    finally:
+        connection.close()
+
+def test_create_short_url_with_expiration():
+    from datetime import datetime, timezone, timedelta
+
+    connection, cursor = get_connection()
+
+    try:
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+
+        code, url_id = create_short_url(
+            "https://example.com",
+            cursor,
+            connection,
+            expires_at=expires_at
+        )
+
+        result = get_original_url(code, cursor)
+
+        assert result is not None
+
+        original_url, stored_expiration = result
+
+        assert original_url == "https://example.com"
+        assert stored_expiration is not None
+
+        # PostgreSQL may preserve microseconds, so compare timestamps.
+        assert abs(
+            (stored_expiration - expires_at).total_seconds()
+        ) < 1
+
+    finally:
+        connection.close()
+        
+def test_create_short_url_without_expiration():
+    connection, cursor = get_connection()
+
+    try:
+        code, url_id = create_short_url(
+            "https://example.com",
+            cursor,
+            connection
+        )
+
+        result = get_original_url(code, cursor)
+
+        assert result is not None
+
+        original_url, expires_at = result
+
+        assert original_url == "https://example.com"
+        assert expires_at is None
 
     finally:
         connection.close()
