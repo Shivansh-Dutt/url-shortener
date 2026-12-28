@@ -23,6 +23,8 @@ from models import (
 from rate_limiter import check_rate_limit, get_rate_limit_key
 from auth import get_optional_current_user
 
+from fastapi import Query
+
 logging.basicConfig(
     level=logging.DEBUG,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -66,6 +68,7 @@ def shorten_url(
     response: Response,
     current_user: dict | None = Depends(get_optional_current_user)
 ):
+    logger.info(data)
     key = get_rate_limit_key(request, current_user)
 
     limit = 20 if current_user else 5
@@ -194,26 +197,37 @@ def shorten_url(
 
 @router.get("/urls")
 def get_my_urls(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=10, ge=1, le=100),
     current_user: dict = Depends(get_current_user)
 ):
     connection, cursor = get_connection()
 
     try:
-        urls = get_user_urls(current_user["id"], cursor)
+        urls, total = get_user_urls(
+            current_user["id"],
+            cursor,
+            skip=skip,
+            limit=limit
+        )
 
-        return [
-            {
-                "short_code": url[0],
-                "original_url": url[1],
-                "created_at": url[2],
-                "click_count": url[3]
-            }
-            for url in urls
-        ]
+        return {
+            "urls": [
+                {
+                    "short_code": url[0],
+                    "original_url": url[1],
+                    "created_at": url[2],
+                    "click_count": url[3]
+                }
+                for url in urls
+            ],
+            "total": total,
+            "skip": skip,
+            "limit": limit
+        }
 
     finally:
         connection.close()
-
 
 
 @router.delete("/urls/{code}")

@@ -120,18 +120,32 @@ def get_original_url(code, cursor):
     return None
 
 
-def get_user_urls(user_id, cursor):
+def get_user_urls(user_id, cursor, skip=0, limit=10):
     cursor.execute(
         """
         SELECT short_code, original_url, created_at, click_count
         FROM urls
         WHERE user_id = %s
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
+        LIMIT %s OFFSET %s
+        """,
+        (user_id, limit, skip)
+    )
+
+    urls = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT COUNT(*)
+        FROM urls
+        WHERE user_id = %s
         """,
         (user_id,)
     )
 
-    return cursor.fetchall()
+    total = cursor.fetchone()[0]
+
+    return urls, total
 
 
 def delete_user_url(short_code, user_id, cursor, connection):
