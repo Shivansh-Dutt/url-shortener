@@ -1,7 +1,9 @@
+import logging
 import os
 
 import psycopg
 
+logger = logging.getLogger(__name__)
 
 def get_database_url():
     app_env = os.getenv("APP_ENV", "production")
@@ -13,11 +15,11 @@ def get_database_url():
             raise RuntimeError(
                 "TEST_DATABASE_URL missing. Production fallback blocked!"
             )
-        print("CONNECTED TO TEST DATABASE")
+        logger.info("Using test database configuration.")
 
     else:
         url = os.getenv("DATABASE_URL")
-        print("CONNECTED TO PRODUCTION DATABASE")
+        logger.info("Using production database configuration.")
 
     if not url:
         raise RuntimeError("Database URL is not configured")
@@ -25,10 +27,17 @@ def get_database_url():
     return url
 
 def get_connection():
-    connection = psycopg.connect(get_database_url())
-    cursor = connection.cursor()
-    return connection, cursor
+    try:
+        connection = psycopg.connect(get_database_url())
+        cursor = connection.cursor()
 
+        logger.info("Database connection established")
+
+        return connection, cursor
+    except psycopg.Error:
+        logger.exception("Database connection failed")
+        raise
+    
 
 def create_table():
     connection, cursor = get_connection()
@@ -60,6 +69,7 @@ def create_table():
 
     except Exception:
         connection.rollback()
+        logger.exception("Database table creation or migration failed")
         raise
 
     finally:

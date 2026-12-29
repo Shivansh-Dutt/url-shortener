@@ -2,9 +2,18 @@ import os
 import pytest
 from dotenv import load_dotenv
 
+from fastapi.testclient import TestClient
+from app import app
+
 load_dotenv(override=True)
 os.environ["APP_ENV"] = "test"
 
+@pytest.fixture(scope="session")
+def client():
+    return TestClient(
+        app,
+        raise_server_exceptions=True
+    )
 
 @pytest.fixture(scope="session")
 def db_cleanup_connection():

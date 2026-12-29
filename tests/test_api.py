@@ -1,9 +1,9 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
+from fastapi.testclient import TestClient
 
 import pytest
-from fastapi.testclient import TestClient
 from freezegun import freeze_time
 
 from app import app
@@ -11,15 +11,13 @@ from database import get_connection
 
 logger = logging.getLogger(__name__)
 
-client = TestClient(app)
-
 @pytest.fixture(autouse=True)
-def clear_client_cookies():
+def clear_client_cookies(client):
     client.cookies.clear()
     yield
 
 
-def test_shorten_url():
+def test_shorten_url(client):
     response = client.post(
         "/shorten",
         json={
@@ -38,7 +36,7 @@ def test_shorten_url():
     assert data["short_url"].endswith(f"/{data['short_code']}")
 
 
-def test_redirect_url():
+def test_redirect_url(client):
     response = client.post(
         "/shorten",
         json={
@@ -60,7 +58,7 @@ def test_redirect_url():
     assert response.headers["location"] == "https://google.com/"
 
 
-def test_invalid_short_code():
+def test_invalid_short_code(client):
     response = client.get(
         "/2jjda",
         follow_redirects=False
@@ -69,7 +67,7 @@ def test_invalid_short_code():
     assert response.status_code == 404
 
 
-def test_invalid_url():
+def test_invalid_url(client):
     response = client.post(
         "/shorten",
         json={
@@ -80,7 +78,7 @@ def test_invalid_url():
     assert response.status_code == 422
 
 
-def test_missing_url():
+def test_missing_url(client):
     response = client.post(
         "/shorten",
         json={}
@@ -90,7 +88,7 @@ def test_missing_url():
 
 
 
-def test_click_count_increments_on_redirect():
+def test_click_count_increments_on_redirect(client):
     # Create a short URL
     response = client.post(
         "/shorten",
@@ -132,7 +130,7 @@ def test_click_count_increments_on_redirect():
 
 
 
-def test_invalid_code_does_not_increment_click_count():
+def test_invalid_code_does_not_increment_click_count(client):
     # Create a valid short URL
     response = client.post(
         "/shorten",
@@ -168,7 +166,7 @@ def test_invalid_code_does_not_increment_click_count():
 
 
 
-def test_get_url_analytics():
+def test_get_url_analytics(client):
     # Create a short URL
     response = client.post(
         "/shorten",
@@ -194,14 +192,14 @@ def test_get_url_analytics():
     assert data["click_count"] == 2
 
 
-def test_analytics_invalid_code():
+def test_analytics_invalid_code(client):
     response = client.get("/analytics/wrong123")
 
     assert response.status_code == 404
     assert response.json()["detail"] == "URL not found"
 
 
-def test_register_user():
+def test_register_user(client):
     response = client.post(
         "/register",
         json={
@@ -222,7 +220,7 @@ def test_register_user():
     assert "password_hash" not in data
 
 
-def test_register_duplicate_email():
+def test_register_duplicate_email(client):
     payload = {
         "name": "Test User",
         "email": "test@example.com",
@@ -236,7 +234,7 @@ def test_register_duplicate_email():
     assert second_response.status_code == 409
 
 
-def test_register_short_password():
+def test_register_short_password(client):
     response = client.post(
         "/register",
         json={
@@ -248,7 +246,7 @@ def test_register_short_password():
 
     assert response.status_code == 422
     
-def test_me_with_valid_token():
+def test_me_with_valid_token(client):
     payload = {
         "name": "Test User",
         "email": "me@example.com",
@@ -278,12 +276,12 @@ def test_me_with_valid_token():
     assert response.json()["email"] == payload["email"]
 
 
-def test_me_without_token():
+def test_me_without_token(client):
     response = client.get("/me")
 
     assert response.status_code == 401
     
-def test_optional_auth_without_token():
+def test_optional_auth_without_token(client):
     response = client.post(
         "/shorten",
         json={"original_url": "https://example.com"}
@@ -292,7 +290,7 @@ def test_optional_auth_without_token():
     assert response.status_code == 201
 
 
-def test_optional_auth_with_valid_token():
+def test_optional_auth_with_valid_token(client):
     payload = {
         "name": "Test User",
         "email": "optional@example.com",
@@ -320,7 +318,7 @@ def test_optional_auth_with_valid_token():
     assert response.status_code == 201
 
 
-def test_optional_auth_with_invalid_token():
+def test_optional_auth_with_invalid_token(client):
     response = client.post(
         "/shorten",
         json={"original_url": "https://example.com"},
@@ -329,7 +327,7 @@ def test_optional_auth_with_invalid_token():
 
     assert response.status_code == 401
     
-def test_guest_url_receives_guest_session_cookie():
+def test_guest_url_receives_guest_session_cookie(client):
     response = client.post(
         "/shorten",
         json={"original_url": "https://example.com"}
@@ -347,7 +345,7 @@ def test_guest_url_receives_guest_session_cookie():
     # Old claim token must not be exposed
     assert "claim_token" not in response.json()
     
-def test_registered_user_does_not_receive_guest_session_cookie():
+def test_registered_user_does_not_receive_guest_session_cookie(client):
     payload = {
         "name": "Test User",
         "email": "registered@example.com",
@@ -376,7 +374,7 @@ def test_registered_user_does_not_receive_guest_session_cookie():
     assert "claim_token" not in response.json()
     assert "guest_session" not in response.headers.get("set-cookie", "")    
     
-def test_guest_urls_share_same_session():
+def test_guest_urls_share_same_session(client):
     first_response = client.post(
         "/shorten",
         json={"original_url": "https://example.com"}
@@ -429,7 +427,7 @@ def test_guest_urls_share_same_session():
     finally:
         connection.close()
         
-def test_guest_urls_automatically_migrate_after_login():
+def test_guest_urls_automatically_migrate_after_login(client):
     # 1. Guest creates two URLs
     response1 = client.post(
         "/shorten",
@@ -500,7 +498,7 @@ def test_guest_urls_automatically_migrate_after_login():
     finally:
         connection.close()
 
-def test_guest_urls_migrate_after_registration():
+def test_guest_urls_migrate_after_registration(client):
     # Guest creates two URLs
     response1 = client.post(
         "/shorten",
@@ -527,7 +525,7 @@ def test_guest_urls_migrate_after_registration():
     assert register_response.status_code == 201
     assert register_response.json()["migrated_urls"] == 2
     
-def test_guest_urls_migrate_on_login():
+def test_guest_urls_migrate_on_login(client):
     # 1. Pre-existing user registers (no guest URLs yet)
     reg_res = client.post(
         "/register",
@@ -550,7 +548,7 @@ def test_guest_urls_migrate_on_login():
     assert login_res.json()["migrated_urls"] == 2
 
     
-def test_user_can_only_see_own_urls():
+def test_user_can_only_see_own_urls(client):
     # Register User A
     client.post("/register", json={
         "name": "User A",
@@ -597,7 +595,7 @@ def test_user_can_only_see_own_urls():
     logger.info(response.json())
     assert response.json()['urls'] == []
     
-def test_user_can_delete_own_url():
+def test_user_can_delete_own_url(client):
     client.post("/register", json={
         "name": "Test User",
         "email": "delete@example.com",
@@ -631,7 +629,7 @@ def test_user_can_delete_own_url():
     logger.info(response.json())
     assert response.json()['urls'] == []
         
-def test_user_cannot_delete_others_url():
+def test_user_cannot_delete_others_url(client):
     # User A
     client.post("/register", json={
         "name": "User A",
@@ -687,7 +685,7 @@ def test_user_cannot_delete_others_url():
     assert len(owner_urls) == 1
     
     
-def test_guest_url_analytics_public():
+def test_guest_url_analytics_public(client):
     created = client.post(
         "/shorten",
         json={"original_url": "https://example.com"}
@@ -700,7 +698,7 @@ def test_guest_url_analytics_public():
     assert response.status_code == 200
     assert "user_id" not in response.json()
     
-def test_registered_url_analytics_requires_login():
+def test_registered_url_analytics_requires_login(client):
     client.post("/register", json={
         "name": "Test User",
         "email": "analytics@example.com",
@@ -726,7 +724,7 @@ def test_registered_url_analytics_requires_login():
 
     assert response.status_code == 401
 
-def test_user_cannot_view_others_analytics():
+def test_user_cannot_view_others_analytics(client):
     # User A
     client.post("/register", json={
         "name": "User A",
@@ -770,7 +768,7 @@ def test_user_cannot_view_others_analytics():
 
     assert response.status_code == 404
     
-def test_owner_can_view_own_analytics():
+def test_owner_can_view_own_analytics(client):
     client.post("/register", json={
         "name": "Test Owner",
         "email": "owner@example.com",
@@ -801,7 +799,7 @@ def test_owner_can_view_own_analytics():
     assert response.json()["short_code"] == code
     assert "user_id" not in response.json()
     
-def test_protected_endpoints_require_authentication():
+def test_protected_endpoints_require_authentication(client):
     # Profile
     profile = client.get("/me")
     assert profile.status_code == 401
@@ -815,7 +813,7 @@ def test_protected_endpoints_require_authentication():
     assert deletion.status_code == 401
     
 
-def test_guest_rate_limit_api():
+def test_guest_rate_limit_api(client):
     for _ in range(5):
         response = client.post(
             "/shorten",
@@ -831,7 +829,7 @@ def test_guest_rate_limit_api():
     assert response.status_code == 429
 
 
-def test_authenticated_rate_limit_api():
+def test_authenticated_rate_limit_api(client):
     # Register user
     payload = {
         "name": "Rate Limit User",
@@ -873,7 +871,7 @@ def test_authenticated_rate_limit_api():
     assert response.status_code == 429
 
 
-def test_shorten_url_with_custom_code():
+def test_shorten_url_with_custom_code(client):
     response = client.post(
         "/shorten",
         json={
@@ -889,7 +887,7 @@ def test_shorten_url_with_custom_code():
     assert data["short_code"] == "my-ggl"
     assert data["short_url"].endswith("/my-ggl")
     
-def test_duplicate_custom_code_returns_409():
+def test_duplicate_custom_code_returns_409(client):
     payload = {
         "original_url": "https://google.com",
         "custom_code": "duptst"
@@ -910,7 +908,7 @@ def test_duplicate_custom_code_returns_409():
     assert second_response.status_code == 409
     
 
-def test_invalid_custom_code_returns_422():
+def test_invalid_custom_code_returns_422(client):
     response = client.post(
         "/shorten",
         json={
@@ -921,7 +919,7 @@ def test_invalid_custom_code_returns_422():
 
     assert response.status_code == 422
     
-def test_shorten_url_without_custom_code():
+def test_shorten_url_without_custom_code(client):
     response = client.post(
         "/shorten",
         json={
@@ -937,7 +935,7 @@ def test_shorten_url_without_custom_code():
     assert data["short_code"].isalnum()
 
 
-def test_expired_url_returns_410():
+def test_expired_url_returns_410(client):
     start_time = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)  # noqa: UP017
 
     with freeze_time(start_time) as frozen_time:
@@ -956,7 +954,7 @@ def test_expired_url_returns_410():
         assert redirect_response.status_code == 410
         assert redirect_response.json()["detail"] == "This short URL has expired"
 
-def test_user_urls_default_pagination():
+def test_user_urls_default_pagination(client):
     # Register user
     client.post("/register", json={
         "name": "Pagination User",
@@ -994,7 +992,7 @@ def test_user_urls_default_pagination():
     assert data["skip"] == 0
     assert data["limit"] == 10
     
-def test_user_urls_next_page():
+def test_user_urls_next_page(client):
     # Register user
     client.post("/register", json={
         "name": "Next Page User",
@@ -1031,7 +1029,7 @@ def test_user_urls_next_page():
     assert data["skip"] == 2
     assert data["limit"] == 2
     
-def test_user_urls_invalid_pagination():
+def test_user_urls_invalid_pagination(client):
     # Register and login
     client.post("/register", json={
         "name": "Invalid Pagination",
@@ -1059,7 +1057,7 @@ def test_user_urls_invalid_pagination():
     response = client.get("/urls?limit=0", headers=headers)
     assert response.status_code == 422
 
-def test_user_can_search_urls():
+def test_user_can_search_urls(client):
     client.post("/register", json={
         "name": "Search User",
         "email": "search@example.com",
@@ -1093,7 +1091,7 @@ def test_user_can_search_urls():
     assert "github" in response.json()["urls"][0]["original_url"]
 
 
-def test_user_can_filter_urls_by_min_clicks():
+def test_user_can_filter_urls_by_min_clicks(client):
     client.post("/register", json={
         "name": "Click Filter User",
         "email": "clickfilter@example.com",
@@ -1148,7 +1146,7 @@ def test_user_can_filter_urls_by_min_clicks():
     assert response.json()["urls"][0]["short_code"] == code2
     assert response.json()["urls"][0]["click_count"] == 10
     
-def test_url_search_is_case_insensitive():
+def test_url_search_is_case_insensitive(client):
     client.post("/register", json={
         "name": "Case Search User",
         "email": "casesearch@example.com",
@@ -1176,7 +1174,7 @@ def test_url_search_is_case_insensitive():
     assert response.json()["total"] == 1
     assert len(response.json()["urls"]) == 1
     
-def test_url_search_works_with_pagination():
+def test_url_search_works_with_pagination(client):
     client.post("/register", json={
         "name": "Pagination Search User",
         "email": "paginationsearch@example.com",
@@ -1207,7 +1205,7 @@ def test_url_search_works_with_pagination():
     assert response.json()["skip"] == 1
     assert response.json()["limit"] == 2
     
-def test_url_search_returns_empty_results():
+def test_url_search_returns_empty_results(client):
     client.post("/register", json={
         "name": "Empty Search User",
         "email": "emptysearch@example.com",
@@ -1231,7 +1229,7 @@ def test_url_search_returns_empty_results():
     assert response.json()["urls"] == []
     assert response.json()["total"] == 0
     
-def test_min_clicks_zero_returns_all_urls():
+def test_min_clicks_zero_returns_all_urls(client):
     client.post("/register", json={
         "name": "Zero Click User",
         "email": "zeroclick@example.com",
@@ -1260,7 +1258,7 @@ def test_min_clicks_zero_returns_all_urls():
     assert response.json()["total"] == 2
     assert len(response.json()["urls"]) == 2
     
-def test_negative_min_clicks_rejected():
+def test_negative_min_clicks_rejected(client):
     client.post("/register", json={
         "name": "Negative Click User",
         "email": "negativeclick@example.com",
@@ -1282,7 +1280,7 @@ def test_negative_min_clicks_rejected():
 
     assert response.status_code == 422
     
-def test_user_can_search_by_short_code():
+def test_user_can_search_by_short_code(client):
     client.post("/register", json={
         "name": "Code Search User",
         "email": "codesearch@example.com",
@@ -1312,7 +1310,7 @@ def test_user_can_search_by_short_code():
     assert response.json()["total"] == 1
     assert response.json()["urls"][0]["short_code"] == code
 
-def test_empty_search_returns_all_urls():
+def test_empty_search_returns_all_urls(client):
     client.post("/register", json={
         "name": "Empty Query User",
         "email": "emptyquery@example.com",
@@ -1341,7 +1339,7 @@ def test_empty_search_returns_all_urls():
     assert response.json()["total"] == 2
     assert len(response.json()["urls"]) == 2
     
-def test_user_cannot_search_other_users_urls():
+def test_user_cannot_search_other_users_urls(client):
     # Register User A
     client.post("/register", json={
         "name": "User A",
@@ -1386,3 +1384,32 @@ def test_user_cannot_search_other_users_urls():
     assert response.status_code == 200
     assert response.json()["urls"] == []
     assert response.json()["total"] == 0
+
+
+def test_unhandled_exception_returns_generic_500(client):
+    test_client = TestClient(
+        app,
+        raise_server_exceptions=False
+    )
+    
+    response = test_client.get("/test-error")
+    
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "Internal server error"
+    }
+    
+def test_request_logging_middleware(caplog,client):
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="middleware"):
+        response = client.get("/health")
+
+    assert response.status_code == 200
+
+    assert any(
+        "GET /health" in record.message
+        and "Status: 200" in record.message
+        and "Duration:" in record.message
+        for record in caplog.records
+    )
