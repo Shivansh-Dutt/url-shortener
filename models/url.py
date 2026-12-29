@@ -120,33 +120,72 @@ def get_original_url(code, cursor):
     return None
 
 
-def get_user_urls(user_id, cursor, skip=0, limit=10):
-    cursor.execute(
-        """
+def get_user_urls(
+    user_id,
+    cursor,
+    skip=0,
+    limit=10,
+    search=None,
+    min_clicks=None
+):
+    query = """
         SELECT short_code, original_url, created_at, click_count
         FROM urls
         WHERE user_id = %s
+    """
+
+    params = [user_id]
+
+    if search:
+        query += """
+            AND (
+                short_code ILIKE %s
+                OR original_url ILIKE %s
+            )
+        """
+        search_pattern = f"%{search}%"
+        params.extend([search_pattern, search_pattern])
+
+    if min_clicks is not None:
+        query += " AND click_count >= %s"
+        params.append(min_clicks)
+
+    query += """
         ORDER BY created_at DESC, id DESC
         LIMIT %s OFFSET %s
-        """,
-        (user_id, limit, skip)
-    )
+    """
 
+    params.extend([limit, skip])
+
+    cursor.execute(query, tuple(params))
     urls = cursor.fetchall()
 
-    cursor.execute(
-        """
+    count_query = """
         SELECT COUNT(*)
         FROM urls
         WHERE user_id = %s
-        """,
-        (user_id,)
-    )
+    """
 
+    count_params = [user_id]
+
+    if search:
+        count_query += """
+            AND (
+                short_code ILIKE %s
+                OR original_url ILIKE %s
+            )
+        """
+        search_pattern = f"%{search}%"
+        count_params.extend([search_pattern, search_pattern])
+
+    if min_clicks is not None:
+        count_query += " AND click_count >= %s"
+        count_params.append(min_clicks)
+
+    cursor.execute(count_query, tuple(count_params))
     total = cursor.fetchone()[0]
 
     return urls, total
-
 
 def delete_user_url(short_code, user_id, cursor, connection):
     cursor.execute(

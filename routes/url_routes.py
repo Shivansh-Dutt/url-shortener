@@ -199,6 +199,8 @@ def shorten_url(
 def get_my_urls(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=10, ge=1, le=100),
+    search: Optional[str] = Query(default=None, max_length=200),
+    min_clicks: Optional[int] = Query(default=None, ge=0),
     current_user: dict = Depends(get_current_user)
 ):
     connection, cursor = get_connection()
@@ -208,7 +210,9 @@ def get_my_urls(
             current_user["id"],
             cursor,
             skip=skip,
-            limit=limit
+            limit=limit,
+            search=search,
+            min_clicks=min_clicks
         )
 
         return {
@@ -228,7 +232,7 @@ def get_my_urls(
 
     finally:
         connection.close()
-
+        
 
 @router.delete("/urls/{code}")
 def delete_my_url(
